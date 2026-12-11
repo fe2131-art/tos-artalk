@@ -1,0 +1,257 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Artalk self-hosted comment
+    # system, packaged unmodified
+    # from the official
+    # artalk/artalk-go Docker Hub
+    # image, pinned to the 2.10.1
+    # tag for amd64 and arm64
+    # (verified from the Docker
+    # Hub API), not latest. Artalk
+    # is MIT licensed (see
+    # upstream-LICENSE.txt) and
+    # the Artalk name is a
+    # trademark of its owner (see
+    # the .lang, disclosed in all
+    # 26 languages). One container,
+    # one published port, no
+    # external database: comments
+    # are in the embedded SQLite
+    # database in the app data
+    # folder below.
+    image: artalk/artalk-go:2.10.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Dashboard, API and the
+    # embeddable comment widget
+    # only (port 23366 inside the
+    # container) at <NAS>:18524.
+    # Embed /dist/Artalk.js and
+    # /dist/Artalk.css from this
+    # server into your website and
+    # set the site name, site URL
+    # and trusted domains in the
+    # dashboard. No fixed default
+    # credentials are shipped and
+    # upstream creates no
+    # administrator by itself: the
+    # wrapper below generates a
+    # random administrator
+    # password and app key on
+    # first start into
+    # data/initial-credentials.txt
+    # in the app data folder
+    # (mode 600) and creates the
+    # administrator account admin
+    # (admin@example.com) with it
+    # through the upstream
+    # `artalk admin` command, so
+    # the password is stored
+    # bcrypt-hashed in the
+    # database. Sign in with that
+    # name, email and password,
+    # then change the email and
+    # password in the dashboard.
+    # Traffic is plain
+    # unencrypted HTTP; trusted
+    # LAN only as packaged, and
+    # for a public website put it
+    # behind an HTTPS reverse
+    # proxy, never expose plain
+    # HTTP to the internet.
+    ports:
+      - "18524:23366"
+    # App data folder mounted at
+    # /data, the upstream data
+    # volume: configuration
+    # (artalk.yml), the embedded
+    # SQLite database
+    # (artalk.db), uploaded
+    # images, logs and the
+    # generated initial
+    # credentials live there.
+    # Privacy: commenter names,
+    # email addresses, IP
+    # addresses, comments and
+    # uploaded images are stored
+    # there; anyone who can read
+    # this folder can read them
+    # and the credentials, so
+    # keep it private and back it
+    # up. Deleting the app data
+    # folder deletes all
+    # comments, configuration and
+    # credentials (disclosed in
+    # all 26 languages). An empty
+    # folder is safe: first start
+    # generates the configuration
+    # and the administrator
+    # account (verified live).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Configuration by the
+    # generated data/artalk.yml
+    # and the dashboard; no
+    # credentials are set here
+    # (the wrapper generates them
+    # and passes the app key via
+    # ATK_APP_KEY). ATK_TIMEZONE
+    # follows the NAS timezone.
+    # The generated configuration
+    # defaults to locale en, the
+    # embedded SQLite database,
+    # image captcha, email and
+    # social login and admin
+    # notifications disabled, and
+    # no Akismet or other
+    # moderation API key.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+      - ATK_TIMEZONE=${TZ:-Asia/Shanghai}
+    # user: "0:0" is DELIBERATE
+    # for the start only: the
+    # official image has no USER
+    # and no unprivileged account
+    # except nobody, so the
+    # wrapper must start as root
+    # to chown the TOS data
+    # folder to nobody and
+    # generate the first-start
+    # credentials and
+    # administrator account; it
+    # then drops privileges with
+    # su and Artalk itself
+    # runs as the unprivileged
+    # nobody user (65534:65534).
+    # No privileged mode, host
+    # networking or device access
+    # is needed (23366 is above
+    # the privileged port range).
+    # This root-start reason is
+    # disclosed in the .lang in
+    # all 26 languages and in the
+    # submission Remarks.
+    user: "0:0"
+    # Third-party connection
+    # disclosure: by default the
+    # server sends nothing out
+    # and there is no analytics
+    # or telemetry. The comment
+    # widget in visitors'
+    # browsers loads avatar
+    # images from
+    # www.gravatar.com and
+    # emoticons from
+    # cdn.jsdelivr.net (the
+    # upstream frontend defaults
+    # in data/artalk.yml) unless
+    # you change those settings.
+    # Email, Akismet, Tencent
+    # Cloud or Aliyun moderation,
+    # captcha providers
+    # (Turnstile, reCAPTCHA,
+    # hCaptcha, Geetest), social
+    # login and admin
+    # notifications (Telegram,
+    # Bark, Lark, webhook,
+    # DingTalk, Slack, LINE,
+    # SMTP) only connect if an
+    # administrator configures
+    # them. This is disclosed in
+    # the .lang in all 26
+    # languages. Entrypoint
+    # wrapper: on first start (or
+    # if the credentials file was
+    # deleted, which resets the
+    # administrator password as a
+    # recovery path) it generates
+    # a random administrator
+    # password and app key into
+    # /data/initial-
+    # credentials.txt (mode 600),
+    # generates /data/artalk.yml
+    # with the upstream `artalk
+    # gen conf` if missing,
+    # creates or resets the
+    # administrator account with
+    # the upstream `artalk admin`
+    # command (bcrypt-hashed in
+    # the database), records
+    # /data/.admin-created so
+    # later starts never reset a
+    # password changed in the
+    # dashboard, exports the app
+    # key as ATK_APP_KEY, then
+    # drops to nobody and execs
+    # the upstream entrypoint
+    # with the upstream command.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data
+        cred=/data/initial-credentials.txt
+        need_admin=0
+        if [ ! -s "$cred" ]; then
+          pw=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          key=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          if [ -z "$pw" ] || [ -z "$key" ]; then
+            echo "credential generation failed; refusing to start" >&2
+            exit 1
+          fi
+          printf 'ADMIN_NAME=admin\nADMIN_EMAIL=admin@example.com\nADMIN_PASSWORD=%s\nAPP_KEY=%s\n' "$pw" "$key" > "$cred"
+          chmod 600 "$cred"
+          need_admin=1
+        fi
+        pw=$(sed -n 's/^ADMIN_PASSWORD=//p' "$cred")
+        key=$(sed -n 's/^APP_KEY=//p' "$cred")
+        if [ -z "$pw" ] || [ -z "$key" ]; then
+          echo "initial credentials file is incomplete; refusing to start" >&2
+          exit 1
+        fi
+        chown -R 65534:65534 /data
+        chmod 600 "$cred"
+        if [ ! -e /data/artalk.yml ] && [ ! -e /data/artalk-go.yml ]; then
+          su -m -s /bin/sh nobody -c 'exec /usr/bin/artalk gen conf /data/artalk.yml'
+        fi
+        if [ -e /data/artalk.yml ]; then
+          chmod 600 /data/artalk.yml
+        fi
+        if [ ! -e /data/.admin-created ]; then
+          need_admin=1
+        fi
+        if [ "$need_admin" = 1 ]; then
+          ADMIN_PW="$pw" ATK_APP_KEY="$key" su -m -s /bin/sh nobody -c 'exec /usr/bin/artalk admin --name admin --email admin@example.com --password "$ADMIN_PW"'
+          touch /data/.admin-created
+          chmod 600 /data/.admin-created
+          chown 65534:65534 /data/.admin-created 2>/dev/null || true
+        fi
+        ATK_APP_KEY="$key"
+        export ATK_APP_KEY
+        exec su -m -s /bin/sh nobody -c 'exec /entrypoint.sh server --host 0.0.0.0 --port 23366'
+    # Healthcheck: HTTP probe of
+    # the /api/v2/version
+    # endpoint with wget
+    # (present in the image).
+    # Proxy variables are unset
+    # first so the probe always
+    # goes directly to loopback.
+    # Verified live: exit 0
+    # against the running
+    # server, exit 1 against a
+    # wrong port.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:23366/api/v2/version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18524
+    protocol: http
