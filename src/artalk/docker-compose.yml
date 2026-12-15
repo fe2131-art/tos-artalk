@@ -111,30 +111,18 @@ services:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
       - ATK_TIMEZONE=${TZ:-Asia/Shanghai}
-    # user: "0:0" is DELIBERATE
-    # for the start only: the
-    # official image has no USER
-    # and no unprivileged account
-    # except nobody, so the
-    # wrapper must start as root
-    # to chown the TOS data
-    # folder to nobody and
-    # generate the first-start
-    # credentials and
-    # administrator account; it
-    # then drops privileges with
-    # su and Artalk itself
-    # runs as the unprivileged
-    # nobody user (65534:65534).
-    # No privileged mode, host
-    # networking or device access
-    # is needed (23366 is above
-    # the privileged port range).
-    # This root-start reason is
-    # disclosed in the .lang in
-    # all 26 languages and in the
-    # submission Remarks.
-    user: "0:0"
+    # user: "65534:65534" (nobody,
+    # uid 65534, unprivileged):
+    # the wrapper now runs as nobody
+    # directly, generates the
+    # first-start credentials and
+    # administrator account as nobody,
+    # and Artalk itself runs as
+    # nobody. No privileged mode, host
+    # networking or device access is
+    # needed (23366 is above the
+    # privileged port range).
+    user: "65534:65534"
     # Third-party connection
     # disclosure: by default the
     # server sends nothing out
@@ -185,9 +173,9 @@ services:
     # password changed in the
     # dashboard, exports the app
     # key as ATK_APP_KEY, then
-    # drops to nobody and execs
+    # execs
     # the upstream entrypoint
-    # with the upstream command.
+    # with the upstream command as nobody.
     entrypoint:
       - /bin/sh
       - -c
@@ -196,27 +184,26 @@ services:
         mkdir -p /data
         cred=/data/initial-credentials.txt
         need_admin=0
-        if [ ! -s "$cred" ]; then
+        if [ ! -s "$$cred" ]; then
           pw=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
           key=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
-          if [ -z "$pw" ] || [ -z "$key" ]; then
+          if [ -z "$$pw" ] || [ -z "$$key" ]; then
             echo "credential generation failed; refusing to start" >&2
             exit 1
           fi
-          printf 'ADMIN_NAME=admin\nADMIN_EMAIL=admin@example.com\nADMIN_PASSWORD=%s\nAPP_KEY=%s\n' "$pw" "$key" > "$cred"
-          chmod 600 "$cred"
+          printf 'ADMIN_NAME=admin\nADMIN_EMAIL=admin@example.com\nADMIN_PASSWORD=%s\nAPP_KEY=%s\n' "$$pw" "$$key" > "$$cred"
+          chmod 600 "$$cred"
           need_admin=1
         fi
-        pw=$(sed -n 's/^ADMIN_PASSWORD=//p' "$cred")
-        key=$(sed -n 's/^APP_KEY=//p' "$cred")
-        if [ -z "$pw" ] || [ -z "$key" ]; then
+        pw=$(sed -n 's/^ADMIN_PASSWORD=//p' "$$cred")
+        key=$(sed -n 's/^APP_KEY=//p' "$$cred")
+        if [ -z "$$pw" ] || [ -z "$$key" ]; then
           echo "initial credentials file is incomplete; refusing to start" >&2
           exit 1
         fi
-        chown -R 65534:65534 /data
-        chmod 600 "$cred"
+        chmod 600 "$$cred"
         if [ ! -e /data/artalk.yml ] && [ ! -e /data/artalk-go.yml ]; then
-          su -m -s /bin/sh nobody -c 'exec /usr/bin/artalk gen conf /data/artalk.yml'
+          /usr/bin/artalk gen conf /data/artalk.yml
         fi
         if [ -e /data/artalk.yml ]; then
           chmod 600 /data/artalk.yml
@@ -224,15 +211,14 @@ services:
         if [ ! -e /data/.admin-created ]; then
           need_admin=1
         fi
-        if [ "$need_admin" = 1 ]; then
-          ADMIN_PW="$pw" ATK_APP_KEY="$key" su -m -s /bin/sh nobody -c 'exec /usr/bin/artalk admin --name admin --email admin@example.com --password "$ADMIN_PW"'
+        if [ "$$need_admin" = 1 ]; then
+          ADMIN_PW="$$pw" ATK_APP_KEY="$$key" /usr/bin/artalk admin --name admin --email admin@example.com --password "$$ADMIN_PW"
           touch /data/.admin-created
           chmod 600 /data/.admin-created
-          chown 65534:65534 /data/.admin-created 2>/dev/null || true
         fi
-        ATK_APP_KEY="$key"
+        ATK_APP_KEY="$$key"
         export ATK_APP_KEY
-        exec su -m -s /bin/sh nobody -c 'exec /entrypoint.sh server --host 0.0.0.0 --port 23366'
+        exec /entrypoint.sh server --host 0.0.0.0 --port 23366
     # Healthcheck: HTTP probe of
     # the /api/v2/version
     # endpoint with wget
